@@ -7,7 +7,7 @@ and input, on any FPGA.
 
 - It lists the files of a USB drive, FAT32 or exFAT. The FAT32 list also works on a real board, a Pano Logic G2 with a
   SanDisk drive.
-- It loads `games/<name of the core>/boot.rom` into a MiSTer core. **In simulation only**, with MiSTer's own `hps_io`.
+- It loads `games/<name of the core>/boot.rom` into a MiSTer core and starts it. **In simulation only**, with MiSTer's own `hps_io`.
 - It passes on keyboard, mouse and up to four gamepads. **In simulation only** as well.
 - It reads and never writes. No menu or disk images yet.
 
@@ -46,6 +46,11 @@ The `hps_*` ports stand in for the ARM. They belong to the clock of the core, `h
 | `hps_clk` | `[36]`, from the core |
 | `hps_wait` | `[37]`, from the core |
 | `hps_select[2]` | `io_osd`, for `osd.v`. Not used yet |
+
+The core is held in reset (bit 0 of its settings) from before the first file until after the last one.
+
+Arcade machines have switches, for lives or coins per game. `games/<name of the core>/switches.dip` holds them, up to 8
+bytes, the `switches default` of MiSTer's .mra file. Without this file nothing is sent, and some cores then see no buttons.
 
 A file in more than 63 pieces is refused.
 

@@ -4,6 +4,7 @@
 
 It lists the drive, loads games/TESTCORE/boot.rom into the core and passes on keys, mouse and gamepads. FAT32 and exFAT, cores with 8 and 16 bits.
 --short does FAT32 with 8 bits only."""
+import re
 import subprocess
 import sys
 from itertools import zip_longest
@@ -73,7 +74,8 @@ def main():
                 bad.append(f"{name} with {16 if wide else 8} bits")
     if bad:
         raise SystemExit("\nMISTEWARD SIMULATION FAILED: " + ", ".join(bad))
-    print("\nMISTEWARD SIMULATION OK: files listed, and boot.rom loaded into MiSTer's hps_io, every byte checked.\n"
+    print("\nMISTEWARD SIMULATION OK: files listed, and boot.rom loaded into MiSTer's hps_io, with the switches,\n"
+          "while the core is in reset. Every byte checked. "
           "Keyboard, mouse and two gamepads arrive, and wait while the file is loading")
 
 
@@ -82,12 +84,22 @@ def run(out, name, wide):
     drive = out/f"{name}.img"
     make(drive)
     print(f"\n===== {name} drive, core with {16 if wide else 8} bits. This is what the service core prints:", flush=True)
-    sim = subprocess.run([f"obj{wide}/Vtb", f"+image={drive}", f"+sectors={drive.stat().st_size//512}", f"+rom={out/'boot.rom'}"],
-                         cwd=out, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    sim = subprocess.Popen([f"obj{wide}/Vtb", f"+image={drive}", f"+sectors={drive.stat().st_size//512}", f"+rom={out/'boot.rom'}",
+                            f"+switches={image.SWITCHES.hex()}"], cwd=out, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    seen, last, again = b"\n", None, 0
+    for line in sim.stdout:                                             # Live. The same line over and over: twice is enough
+        line = line.replace(b"\r", b"")
+        seen += line
+        again = again + 1 if line == last else 0
+        last = line
+        if again < 2:
+            print(line.decode("ascii", "replace"), end="", flush=True)
+    sim.wait()
     drive.unlink()
-    seen = sim.stdout.replace(b"\r", b"")
     want = {f"File system: {name}": 3, "    <folder>  games": 3, f"{len(files) + 1} entries": 3,
             f"Loading games/TESTCORE/boot.rom, {len(image.ROM)} bytes": 2, f"[core: {len(image.ROM)} bytes, all right]": 2,
+            f"Loading games/TESTCORE/switches.dip, {len(image.SWITCHES)} bytes": 2, f"[core: {len(image.SWITCHES)} bytes, all right]": 2,
+            "[core: reset]": 2, "[core: runs]": 2,
             "CORE READY": 2, "No MiSTer core": 1}
     want.update({f"{size:12}  {file}": 3 for file, size in files})
     missing = [w for w, times in want.items() if seen.count(b"\n" + w.encode() + b"\n") != times]
@@ -97,21 +109,15 @@ def run(out, name, wide):
     if seen.count(b"says:\n" + text + b"LIST DONE\n") != 3:
         missing.append("the contents of misteward.txt")
     lines = seen.decode("ascii", "replace").splitlines()
-    came = [line for line in lines if line.startswith("[core: ") and "all right" not in line or line.startswith("Gamepad")]
+    came = [line for line in lines if line.startswith("[core: ") and not re.search("all right|reset|runs", line) or line.startswith("Gamepad")]
     if came != INPUT:
         missing.append("keys, mouse and gamepads")
         print(f"{'WANTED':52}CAME")
         for a, b in zip_longest(INPUT, came, fillvalue=""):
             print(f"{a:52}{b}{'' if a == b else '   <--'}")
-    good = not missing and not sim.returncode
-    if good:                                                            # One round is enough to read
-        lines = lines[:lines.index("Drive gone")]
-    for i, line in enumerate(lines):
-        if i < 2 or line != lines[i - 1] or line != lines[i - 2]:       # The same line over and over: twice is enough
-            print(line)
     if missing:
         print("MISSING OR WRONG:", ", ".join(missing))
-    return good
+    return not missing and not sim.returncode
 
 
 if __name__ == "__main__":

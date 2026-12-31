@@ -8,6 +8,7 @@ TEXT = b"Hello from the USB drive. Every byte of this came through FatFs.\n"
 FILES = [("boot0.rom", 65536), ("boot1.rom", 32768), ("Pac-Man (Midway).zip", 20001), ("dos622.vhd", 700000),
          ("misteward.txt", len(TEXT)*12)]
 ROM = bytes((i*7 ^ i >> 8 ^ i >> 13) & 255 for i in range(100001))       # games/TESTCORE/boot.rom, in pieces
+SWITCHES = bytes([0xff, 0xff, 0xc9, 0, 1, 2, 3, 4])                       # games/TESTCORE/switches.dip
 
 
 def short(n): return b"FILE%04d   " % n
@@ -48,7 +49,10 @@ def fat32(path):
         for a, b in zip(chain, chain[1:] + [0x0fffffff]): fat[a] = b
         fat[4] = 0x0fffffff
         put(data + 2, b".          \x10" + bytes(8) + struct.pack("<HHHHI", 0, 0, 0x5d9e, 4, 0)
-            + b"..         \x10" + bytes(8) + struct.pack("<HHHHI", 0, 0, 0x5d9e, 3, 0) + entry("boot.rom", 21, 32, chain[0], len(ROM)))
+            + b"..         \x10" + bytes(8) + struct.pack("<HHHHI", 0, 0, 0x5d9e, 3, 0) + entry("boot.rom", 21, 32, chain[0], len(ROM))
+            + entry("switches.dip", 22, 32, 5, len(SWITCHES)))
+        fat[5] = 0x0fffffff
+        put(data + 3, SWITCHES)
         for n, (name, size) in enumerate(FILES, 1):
             content = TEXT*12 if name.endswith(".txt") else bytes((i*7 + n) & 255 for i in range(size))
             chain = []
@@ -108,7 +112,9 @@ def exfat(path):
         place([upcase], table); link([upcase])
         chain = [1000 + 3*i for i in range((len(ROM) + size - 1)//size)]
         place(chain, ROM); link(chain)
-        place([folder], item("TESTCORE", 16, folder + 1, size)); place([folder + 1], item("boot.rom", 32, chain[0], len(ROM), True))
+        place([folder], item("TESTCORE", 16, folder + 1, size)); place([folder + 1], item("boot.rom", 32, chain[0], len(ROM), True)
+                                      + item("switches.dip", 32, 8, len(SWITCHES)))
+        place([8], SWITCHES)
         listing += item("games", 16, folder, size)
         text = TEXT*1200                     # More than one piece of 32 KB
         for n, (name, length) in enumerate(FILES, 1):

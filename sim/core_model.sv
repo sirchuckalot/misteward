@@ -28,13 +28,25 @@ module core_model #(parameter WIDE = 0) (
     wire [26:0] addr;
     wire [WIDE ? 15 : 7:0] dout;
     wire [31:0] ext;
+    wire [127:0] status;
     reg         hold = 0;
     hps_io #(.CONF_STR({"TESTCORE;;", "F1,ROM,Load a file;", "O1,Aspect ratio,4:3,16:9;", "R0,Reset;",
         "J1,Fire 1,Fire 2,-,Start 1P,Coin;", "jn,A,B,Start,Select|P;", "V,v261231"}), .WIDE(WIDE)) hps_io (
         .clk_sys(clk_sys), .HPS_BUS(HPS_BUS), .EXT_BUS(EXT_BUS),
         .ps2_key(key), .ps2_mouse(mouse), .ps2_mouse_ext(mouse_ext), .joystick_0(joy0), .joystick_1(joy1),
         .ioctl_download(download), .ioctl_index(index), .ioctl_wr(wr), .ioctl_addr(addr), .ioctl_dout(dout),
-        .ioctl_file_ext(ext), .ioctl_wait(hold));
+        .ioctl_file_ext(ext), .ioctl_wait(hold), .status(status));
+
+    // Files may only come while the core is in reset
+    reg         reset_seen = 0;
+    always @(posedge clk_sys) begin
+        reset_seen <= status[0];
+        if (status[0] != reset_seen) begin
+            if (status[0]) $display("[core: reset]"); else $display("[core: runs]");
+        end
+        if (status[127:1] != 0) $fatal(1, "settings %h", status);
+        if (download && !status[0]) $fatal(1, "a file while the core is running");
+    end
 
     // What a core sees of keyboard, mouse and gamepads
     reg         key_seen = 0, mouse_seen = 0;
@@ -56,12 +68,15 @@ module core_model #(parameter WIDE = 0) (
 
     reg [1023:0] name;
     integer      file, size, r, got = 0, hold_n = 0;
-    reg [7:0]    rom [0:131071];
+    reg [7:0]    rom [0:131071], want;
+    reg [63:0]   switches;
+    integer      full;
     reg [15:0]   noise = 16'hBEEF;
     reg          was_loading = 0;
     initial begin
         if (!$value$plusargs("rom=%s", name)) $fatal(1, "no rom");
         file = $fopen(name, "rb"); size = $fread(rom, file);
+        if (!$value$plusargs("switches=%h", switches)) $fatal(1, "no switches");
     end
     always @(posedge clk_sys) begin
         noise <= {noise[14:0], noise[15] ^ noise[13] ^ noise[12] ^ noise[10]};
@@ -71,15 +86,20 @@ module core_model #(parameter WIDE = 0) (
         if (download && !was_loading) got = 0;
         if (wr) begin
             if (!download || addr != got) $fatal(1, "address %0d, wanted %0d", addr, got);
-            if (dout[7:0] != rom[got]) $fatal(1, "byte %0d is %h, wanted %h", got, dout[7:0], rom[got]);
-            if (WIDE != 0 && got + 1 < size && 8'(dout >> 8) != rom[got + 1]) $fatal(1, "byte %0d is wrong", got + 1);
+            want = index == 254 ? switches[(7 - got)*8 +: 8] : rom[got];
+            if (dout[7:0] != want) $fatal(1, "byte %0d is %h, wanted %h", got, dout[7:0], want);
+            if (WIDE != 0) begin
+                want = index == 254 ? switches[(6 - got)*8 +: 8] : rom[got + 1];
+                if (got + 1 < size && 8'(dout >> 8) != want) $fatal(1, "byte %0d is wrong", got + 1);
+            end
             got = got + (WIDE ? 2 : 1);
             if (noise[3:0] == 0) begin hold <= 1; hold_n = noise[11:4]; end
         end
         if (!download && was_loading) begin
-            if (index != 0 || ext != ".ROM") $fatal(1, "index %0d, type %h", index, ext);
-            if (got != size + (WIDE ? size % 2 : 0)) $fatal(1, "%0d bytes, wanted %0d", got, size);
-            $display("[core: %0d bytes, all right]", size);
+            if (!(index == 0 && ext == ".ROM") && !(index == 254 && ext == ".DIP")) $fatal(1, "index %0d, type %h", index, ext);
+            full = index == 254 ? 8 : size;
+            if (got != full + (WIDE ? full % 2 : 0)) $fatal(1, "%0d bytes, wanted %0d", got, full);
+            $display("[core: %0d bytes, all right]", full);
         end
     end
 endmodule
