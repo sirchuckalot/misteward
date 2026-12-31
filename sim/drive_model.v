@@ -1,7 +1,8 @@
 // This file is part of MiSTeward.
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The msc_* port of usb_hid_host with a drive behind it, contents from a file. Refuses the first commands, as a real
-// drive does after it was plugged in, sends its data with gaps, and stops the simulation at any command that writes.
+// drive does after it was plugged in, sends its data with gaps, breaks off one long read in the middle, and stops the
+// simulation at any command that writes.
 module drive_model (
     input  wire         clk, plugged,
     output reg          msc_ready,
@@ -26,7 +27,7 @@ module drive_model (
     reg [7:0]      byte_in;
     wire [31:0]    lba   = {msc_cdb[23:16], msc_cdb[31:24], msc_cdb[39:32], msc_cdb[47:40]};
     wire [15:0]    count = {msc_cdb[63:56], msc_cdb[71:64]};
-    integer        failures;                // One read fails, the firmware has to try again
+    integer        failures, breaks;        // One read fails, one long one stops in the middle: the firmware has to go on
 
     initial begin
         if (!$value$plusargs("image=%s", name)) $fatal(1, "no image");
@@ -34,7 +35,7 @@ module drive_model (
         file = $fopen(name, "rb");
         if (file == 0) $fatal(1, "cannot open the image");
         {msc_ready, msc_done, msc_rx_valid, busy, unit_attention} = 5'b00001;
-        msc_status = 0; msc_residue = 0; msc_rx_data = 0; noise = 16'hACE1; failures = 1; left = 0; n = 0; wait_for = 0;
+        msc_status = 0; msc_residue = 0; msc_rx_data = 0; noise = 16'hACE1; failures = 1; breaks = 1; left = 0; n = 0; wait_for = 0;
         from_file = 0;
     end
 
@@ -63,6 +64,7 @@ module drive_model (
                     from_file <= 1'b1;
                     got = $fseek(file, lba*512, 0);
                     if (failures > 0) begin failures <= failures - 1; msc_status <= 2'd1; unit_attention <= 1'b1; left <= 0; msc_residue <= msc_len; end
+                    else if (breaks > 0 && count > 4) begin breaks <= 0; msc_status <= 2'd1; left <= 1361; msc_residue <= msc_len - 1361; end
                 end
                 default: $fatal(1, "The firmware sent command %h. Only reading is allowed.", msc_cdb[7:0]);
             endcase

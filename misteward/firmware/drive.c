@@ -28,8 +28,8 @@ static void wait_ms(unsigned int ms) {
     busy_wait(ms);
 }
 
-/* One SCSI command. Both buffer and length are multiples of 4 */
-static int command(const uint8_t *cdb, int cdb_len, void *buffer, uint32_t length) {
+/* One SCSI command. Where its data goes is set before */
+static int transfer(const uint8_t *cdb, int cdb_len, uint32_t length) {
     uint32_t word[3] = {0, 0, 0}, state;
     unsigned int ms = 0;
     int result = FAILED;
@@ -39,7 +39,6 @@ static int command(const uint8_t *cdb, int cdb_len, void *buffer, uint32_t lengt
     drive_cdb1_write(word[1]);
     drive_cdb2_write(word[2]);
     drive_cdb_len_write(cdb_len);
-    drive_address_write((uint32_t)buffer);
     drive_length_write(length);
     timer0_en_write(0);
     timer0_reload_write(0);
@@ -69,6 +68,15 @@ static int command(const uint8_t *cdb, int cdb_len, void *buffer, uint32_t lengt
             break;
         }
     }
+    return result;
+}
+
+/* A command with data for the CPU. Both buffer and length are multiples of 4 */
+static int command(const uint8_t *cdb, int cdb_len, void *buffer, uint32_t length) {
+    int result;
+    drive_to_core_write(0);
+    drive_address_write((uint32_t)buffer);
+    result = transfer(cdb, cdb_len, length);
     drive_go_write(0);
     return result;
 }
@@ -127,6 +135,34 @@ static DRESULT read(BYTE n, BYTE *buffer, LBA_t sector, UINT count) {
             ask_why();
     }
     return RES_ERROR;
+}
+
+int drive_to_core(unsigned int sector, unsigned int count) {
+    unsigned int skip = 0, tries = 3;
+
+    while (count) {
+        /* 64 KB at once. After a failure it goes on behind the last byte that the core has got */
+        unsigned int part = count + skip > 0x10000 ? 0x10000 - skip : count, sectors = (part + skip + SECTOR - 1)/SECTOR, moved;
+        uint8_t cdb[10] = {0x28, 0, sector >> 24, sector >> 16, sector >> 8, sector, 0, sectors >> 8, sectors, 0};
+        int result;
+
+        drive_to_core_write(1);
+        drive_skip_write(skip);
+        drive_count_write(part);
+        result = transfer(cdb, 10, sectors*SECTOR);
+        moved = drive_moved_read();
+        drive_go_write(0);
+        count -= moved;
+        sector += (skip + moved)/SECTOR;
+        skip = (skip + moved)%SECTOR;
+        if (result == GOOD)
+            tries = 3;
+        else if (--tries == 0)
+            return -1;
+        else if (result == REFUSED)
+            ask_why();
+    }
+    return 0;
 }
 
 static DISKOPS ops = {.disk_initialize = status, .disk_status = status, .disk_read = read};

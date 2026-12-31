@@ -1,10 +1,11 @@
-/* MiSTeward, first step: list the files of the USB drive. Again after every plug.
+/* MiSTeward so far: list the files of the USB drive, then load boot.rom into the MiSTer core. Again after every plug.
  * SPDX-License-Identifier: GPL-3.0-or-later */
 #include <stdio.h>
 #include <irq.h>
 #include <libbase/uart.h>
 #include <libfatfs/ff.h>
 #include "drive.h"
+#include "mister.h"
 
 static FATFS fs;
 static FIL file;
@@ -74,6 +75,8 @@ int main(void) {
                 printf("FatFs error %d\n", r);
             else
                 printf("LIST DONE\n");
+            if (r == FR_OK)
+                mister_start(&fs, &file);
             f_mount(NULL, "", 0);
         }
         while (drive_present()) ;

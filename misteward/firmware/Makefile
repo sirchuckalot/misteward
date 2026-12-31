@@ -2,7 +2,7 @@
 include $(BUILD_DIR)/software/include/generated/variables.mak
 include $(SOC_DIRECTORY)/software/common.mak
 OUT  = $(BUILD_DIR)/misteward
-OBJ  = $(addprefix $(OUT)/,crt0.o main.o drive.o ff.o ffunicode.o)
+OBJ  = $(addprefix $(OUT)/,crt0.o main.o drive.o mister.o ff.o ffunicode.o)
 VPATH = $(CPU_DIRECTORY):$(BUILD_DIR)/fatfs/libfatfs
 # Our FatFs with exFAT comes before the one in LiteX
 CFLAGS := -I$(BUILD_DIR)/fatfs $(CFLAGS)

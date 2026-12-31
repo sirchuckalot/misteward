@@ -17,13 +17,13 @@ FIRMWARE = Path(__file__).resolve().parent/"firmware"
 
 
 def copy_fatfs(target):
-    """LiteX's FatFs with exFAT switched on. LiteX has it off, and its own copy stays as it is."""
+    """LiteX's FatFs with exFAT and the map of a file's pieces switched on. LiteX's own copy stays as it is."""
     shutil.rmtree(target, ignore_errors=True)
     shutil.copytree(Path(soc_directory)/"software"/"libfatfs", target)
     settings = target/"ffconf.h"
-    text, changed = re.subn(r"(#define\s+FF_FS_EXFAT\s+)0", r"\g<1>1", settings.read_text())
-    if changed != 1:
-        raise SystemExit("LiteX's FatFs has changed: no FF_FS_EXFAT setting to switch on")
+    text, changed = re.subn(r"(#define\s+(?:FF_FS_EXFAT|FF_USE_FASTSEEK)\s+)0", r"\g<1>1", settings.read_text())
+    if changed != 2:
+        raise SystemExit("LiteX's FatFs has changed: FF_FS_EXFAT and FF_USE_FASTSEEK are not there to switch on")
     settings.chmod(0o644)
     settings.write_text(text)
 

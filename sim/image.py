@@ -7,6 +7,7 @@ START, RESERVED, FAT_SECTORS, CLUSTERS, PER = 2048, 32, 520, 66000, 1       # FA
 TEXT = b"Hello from the USB drive. Every byte of this came through FatFs.\n"
 FILES = [("boot0.rom", 65536), ("boot1.rom", 32768), ("Pac-Man (Midway).zip", 20001), ("dos622.vhd", 700000),
          ("misteward.txt", len(TEXT)*12)]
+ROM = bytes((i*7 ^ i >> 8 ^ i >> 13) & 255 for i in range(100001))       # games/TESTCORE/boot.rom, in pieces
 
 
 def short(n): return b"FILE%04d   " % n
@@ -41,7 +42,13 @@ def fat32(path):
         free = 10
         root += entry("games", 0, 16, 3, 0)
         put(data + 1, b".          \x10" + bytes(8) + struct.pack("<HHHHI", 0, 0, 0x5d9e, 3, 0)
-            + b"..         \x10" + bytes(8) + struct.pack("<HHHHI", 0, 0, 0x5d9e, 0, 0))
+            + b"..         \x10" + bytes(8) + struct.pack("<HHHHI", 0, 0, 0x5d9e, 0, 0) + entry("TESTCORE", 20, 16, 4, 0))
+        chain = [40000 + i + i//5*3 for i in range((len(ROM) + 511)//512)]
+        for i, c in enumerate(chain): put(data + (c - 2)*PER, ROM[i*512:(i + 1)*512])
+        for a, b in zip(chain, chain[1:] + [0x0fffffff]): fat[a] = b
+        fat[4] = 0x0fffffff
+        put(data + 2, b".          \x10" + bytes(8) + struct.pack("<HHHHI", 0, 0, 0x5d9e, 4, 0)
+            + b"..         \x10" + bytes(8) + struct.pack("<HHHHI", 0, 0, 0x5d9e, 3, 0) + entry("boot.rom", 21, 32, chain[0], len(ROM)))
         for n, (name, size) in enumerate(FILES, 1):
             content = TEXT*12 if name.endswith(".txt") else bytes((i*7 + n) & 255 for i in range(size))
             chain = []
@@ -99,7 +106,10 @@ def exfat(path):
         listing = struct.pack("<BB18xIQ", 0x81, 0, bitmap, clusters//8) + struct.pack("<BB2xI12xIQ", 0x82, 0, check, upcase, len(table))
         listing += b"\x83\x09" + "MISTEWARD".encode("utf-16-le").ljust(30, b"\0")
         place([upcase], table); link([upcase])
-        place([folder], bytes(size)); listing += item("games", 16, folder, size)
+        chain = [1000 + 3*i for i in range((len(ROM) + size - 1)//size)]
+        place(chain, ROM); link(chain)
+        place([folder], item("TESTCORE", 16, folder + 1, size)); place([folder + 1], item("boot.rom", 32, chain[0], len(ROM), True))
+        listing += item("games", 16, folder, size)
         text = TEXT*1200                     # More than one piece of 32 KB
         for n, (name, length) in enumerate(FILES, 1):
             pieces = name.endswith(".txt")
@@ -109,7 +119,7 @@ def exfat(path):
             place(chain, content)
             if pieces: link(chain)
             listing += item(name, 32, chain[0], len(content), pieces)
-        listing += item(BIG[0], 32, free, BIG[1]); used.update(range(free, free + BIG[1]//size + 1))
+        listing += item(BIG[0], 32, 2000, BIG[1]); used.update(range(2000, 2000 + BIG[1]//size + 1))
         place([root], listing); link([root])
         chain = [bitmap]; used.update(chain); link(chain)
         bits = bytearray(clusters//8)

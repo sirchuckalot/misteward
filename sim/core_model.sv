@@ -1,0 +1,60 @@
+// This file is part of MiSTeward.
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The part of a MiSTer core that loads a file: MiSTer's own hps_io, unchanged, and behind it a check of every byte.
+module core_model #(parameter WIDE = 0) (
+    input  wire        clk_sys,
+    output wire        hps_wide, hps_wait,
+    output wire [15:0] hps_din,
+    input  wire [15:0] hps_dout,
+    input  wire        hps_strobe,
+    input  wire [2:0]  hps_select
+);
+    wire [45:0] HPS_BUS;                 // Some versions have three more at the top, for the frame buffer
+    wire [35:0] EXT_BUS;
+    assign HPS_BUS[31:16] = hps_dout;
+    assign HPS_BUS[35:33] = {hps_select[0], hps_select[1], hps_strobe};
+    assign HPS_BUS[45:38] = 0;
+    assign {hps_wait, hps_wide, hps_din} = {HPS_BUS[37], HPS_BUS[32], HPS_BUS[15:0]};
+    assign EXT_BUS[32] = 0;
+    assign EXT_BUS[15:0] = 0;
+
+    wire        download, wr;
+    wire [15:0] index;
+    wire [26:0] addr;
+    wire [WIDE ? 15 : 7:0] dout;
+    wire [31:0] ext;
+    reg         hold = 0;
+    hps_io #(.CONF_STR({"TESTCORE;;", "F1,ROM,Load a file;", "O1,Aspect ratio,4:3,16:9;", "R0,Reset;", "V,v261230"}), .WIDE(WIDE)) hps_io (
+        .clk_sys(clk_sys), .HPS_BUS(HPS_BUS), .EXT_BUS(EXT_BUS),
+        .ioctl_download(download), .ioctl_index(index), .ioctl_wr(wr), .ioctl_addr(addr), .ioctl_dout(dout),
+        .ioctl_file_ext(ext), .ioctl_wait(hold));
+
+    reg [1023:0] name;
+    integer      file, size, r, got = 0, hold_n = 0;
+    reg [7:0]    rom [0:131071];
+    reg [15:0]   noise = 16'hBEEF;
+    reg          was_loading = 0;
+    initial begin
+        if (!$value$plusargs("rom=%s", name)) $fatal(1, "no rom");
+        file = $fopen(name, "rb"); size = $fread(rom, file);
+    end
+    always @(posedge clk_sys) begin
+        noise <= {noise[14:0], noise[15] ^ noise[13] ^ noise[12] ^ noise[10]};
+        was_loading <= download;
+        if (hps_strobe && hps_wait) $fatal(1, "a word although the core said wait");
+        if (hold_n > 0) hold_n = hold_n - 1; else hold <= 0;
+        if (download && !was_loading) got = 0;
+        if (wr) begin
+            if (!download || addr != got) $fatal(1, "address %0d, wanted %0d", addr, got);
+            if (dout[7:0] != rom[got]) $fatal(1, "byte %0d is %h, wanted %h", got, dout[7:0], rom[got]);
+            if (WIDE != 0 && got + 1 < size && 8'(dout >> 8) != rom[got + 1]) $fatal(1, "byte %0d is wrong", got + 1);
+            got = got + (WIDE ? 2 : 1);
+            if (noise[3:0] == 0) begin hold <= 1; hold_n = noise[11:4]; end
+        end
+        if (!download && was_loading) begin
+            if (index != 0 || ext != ".ROM") $fatal(1, "index %0d, type %h", index, ext);
+            if (got != size + (WIDE ? size % 2 : 0)) $fatal(1, "%0d bytes, wanted %0d", got, size);
+            $display("[core: %0d bytes, all right]", size);
+        end
+    end
+endmodule
