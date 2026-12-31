@@ -8,7 +8,8 @@ and input, on any FPGA.
 - It lists the files of a USB drive, FAT32 or exFAT. The FAT32 list also works on a real board, a Pano Logic G2 with a
   SanDisk drive.
 - It loads `games/<name of the core>/boot.rom` into a MiSTer core. **In simulation only**, with MiSTer's own `hps_io`.
-- It reads and never writes. No menu, keyboard, gamepad or disk images yet.
+- It passes on keyboard, mouse and up to four gamepads. **In simulation only** as well.
+- It reads and never writes. No menu or disk images yet.
 
 ## What it is
 
@@ -21,7 +22,8 @@ A LiteX system, imported as Python or generated as plain Verilog. It names no bo
 | Data from the drive into memory | LiteX width converter and DMA writer |
 | Registers that join them to the drive | `misteward/drive.py` |
 | Data from the drive to the core, and MiSTer's bus | `misteward/mister.py`, with LiteX clock domain crossings |
-| Firmware: SCSI commands, file list, loading | `misteward/firmware` |
+| Reports of keyboard, mouse and gamepads | `misteward/input.py`, with a LiteX clock domain crossing |
+| Firmware: SCSI commands, file list, loading, input | `misteward/firmware` |
 
 USB itself is done by [usb_hid_host](https://github.com/sirchuckalot/usb_hid_host) with `ENABLE_MSC=1`. The `msc_*` ports
 here have the same names and meaning. Its `app_clk` is the `clk` of this core.
@@ -47,6 +49,22 @@ The `hps_*` ports stand in for the ARM. They belong to the clock of the core, `h
 
 A file in more than 63 pieces is refused.
 
+## Keyboard, mouse and gamepads
+
+The ports `usbclk`, `dev_type`, `dev_idx`, `kbd_*`, `mouse_*` and `pad_*` have the names and meaning of usb_hid_host and
+belong to its `usbclk`. The core gets what MiSTer would send:
+
+- Keys as PS/2 codes, from MiSTer's own table. F12 is held back, it belongs to the menu.
+- Mouse as PS/2 packets with wheel.
+- Gamepads as joysticks. The d-pad and the left stick both give directions. The first gamepad that is used is player 1, the
+  next one player 2.
+- Which button does what comes from the core's menu text (`J` and `jn`), with MiSTer's rules and names. A is the right button,
+  B the lower one, X the upper one, Y the left one, as on a SNES gamepad.
+- What comes while a file is loading waits until the file is in.
+
+Not there yet: other button layouts, analog sticks, rumble, and input before a USB drive was plugged in for the first time.
+Gamepads with few buttons have no fixed order, theirs may come out mixed up.
+
 ## Use
 
 ```sh
@@ -57,7 +75,8 @@ python3 -m misteward.gen --clk-freq 62.5e6      # Verilog and firmware in build/
 
 It needs LiteX with VexRiscv and picolibc, a RISC-V GCC, and Verilator for the simulation. The model drive refuses the
 first commands and one read, breaks off a long read in the middle, and is plugged in three times, the last time with no
-core. The core has a clock of its own and says wait at random. It checks every byte of a file that lies in pieces.
+core. The core has a clock of its own and says wait at random. It checks every byte of a file that lies in pieces. A model
+of the USB core's outputs presses keys, moves the mouse and uses two gamepads, also while the file is loading.
 
 ## Limits
 
@@ -66,7 +85,7 @@ core. The core has a clock of its own and says wait at random. It checks every b
 
 ## Size
 
-The firmware takes 21 KB of its 32 KB. Before the MiSTer bus came in, the core took 1,675 LUTs and 20 block RAMs of 18 Kbit
+The firmware takes 26 KB of its 32 KB. Before the MiSTer bus came in, the core took 1,675 LUTs and 20 block RAMs of 18 Kbit
 on a Xilinx Spartan-6, estimated by Yosys. It has not been measured since.
 
 ## License

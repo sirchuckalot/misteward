@@ -7,6 +7,7 @@
 #include <libfatfs/ff.h>
 #include <libfatfs/diskio.h>
 #include "drive.h"
+#include "input.h"
 
 #define SECTOR 512U
 #define GOOD 0
@@ -46,6 +47,7 @@ static int transfer(const uint8_t *cdb, int cdb_len, uint32_t length) {
     drive_go_write(1);
     /* The port ends every command by itself when the drive is pulled out. A drive may still think forever */
     for (;;) {
+        input_collect();
         state = drive_state_read();
         if (state & (1 << CSR_DRIVE_STATE_DONE_OFFSET)) {
             result = (state >> CSR_DRIVE_STATE_STATUS_OFFSET) & 3;

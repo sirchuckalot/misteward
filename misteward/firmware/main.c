@@ -1,10 +1,12 @@
-/* MiSTeward so far: list the files of the USB drive, then load boot.rom into the MiSTer core. Again after every plug.
+/* MiSTeward so far: list the files of the USB drive, load boot.rom into the MiSTer core, then pass on keyboard,
+ * mouse and gamepads. Again after every plug.
  * SPDX-License-Identifier: GPL-3.0-or-later */
 #include <stdio.h>
 #include <irq.h>
 #include <libbase/uart.h>
 #include <libfatfs/ff.h>
 #include "drive.h"
+#include "input.h"
 #include "mister.h"
 
 static FATFS fs;
@@ -57,7 +59,8 @@ int main(void) {
     for (;;) {
         int r;
         printf("Waiting for a USB drive\n");
-        while (!drive_present()) ;
+        while (!drive_present())
+            input_run();
         if (drive_start() != 0) {
             printf("The drive does not answer as expected\n");
         } else {
@@ -79,7 +82,8 @@ int main(void) {
                 mister_start(&fs, &file);
             f_mount(NULL, "", 0);
         }
-        while (drive_present()) ;
+        while (drive_present())
+            input_run();
         printf("Drive gone\n");
     }
 }

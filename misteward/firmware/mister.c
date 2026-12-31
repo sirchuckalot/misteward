@@ -7,6 +7,7 @@
 #include <system.h>
 #include <generated/csr.h>
 #include "drive.h"
+#include "input.h"
 #include "mister.h"
 
 enum { NONE = 0, FILES = 1, COMMANDS = 2 };                     /* What the next words are for */
@@ -42,23 +43,60 @@ static uint16_t word(uint16_t value) {
     return finish();
 }
 
-/* The core's description. Its first part is the core's name, as in the folder names of a MiSTer SD card */
+int mister_there(void) {
+    return answered == 2;
+}
+
+void mister_command(int command, const uint16_t *words, int count) {
+    use(COMMANDS);
+    word(command);
+    while (count--)
+        word(*words++);
+    use(NONE);
+}
+
+/* The core's description. Its first part is the core's name, as in the folder names of a MiSTer SD card.
+ * The parts that start with J and jn name its buttons */
 static int read_name(char *name, int size) {
-    int n = 0, parts = 0, c;
+    static char buttons[256], defaults[256];
+    char *to = NULL, *end = NULL;
+    int n = 0, parts = 0, at = 0, c;
+
+    buttons[0] = defaults[0] = 0;
 
     use(COMMANDS);
     word(GET_STRING);
     printf("Menu text of the core: ");
     while (answered && (c = word(0) & 0xff) != 0) {
         putchar(c);
-        if (c == ';')
+        if (c == ';') {
             parts++;
-        else if (parts == 0 && n < size - 1)
+            at = 0;
+            to = NULL;
+            continue;
+        }
+        if (parts == 0 && n < size - 1)
             name[n++] = c;
+        if (parts && at == 0 && c == 'J' && !buttons[0])
+            to = buttons, end = buttons + sizeof(buttons) - 1;
+        if (parts && at == 0 && c == 'j')
+            at = -1;                                /* jn or jp */
+        else if (at == -1) {
+            if (c == 'n' && !defaults[0])
+                to = defaults, end = defaults + sizeof(defaults) - 1;
+            at = 1;
+        } else
+            at = 1;
+        if (to && to < end) {
+            *to++ = c;
+            *to = 0;
+        }
     }
     name[n] = 0;
     use(NONE);
     printf("\n");
+    if (answered && n > 0)
+        input_buttons(buttons, defaults);
     return answered && n > 0;
 }
 

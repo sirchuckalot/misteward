@@ -1,6 +1,7 @@
 # This file is part of MiSTeward.
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The service core: a small LiteX system with a VexRiscv, its memory, the USB drive and MiSTer's bus. It names no board."""
+"""The service core: a small LiteX system with a VexRiscv, its memory, the USB devices and
+MiSTer's bus. It names no board."""
 from litex.build.generic_platform import GenericPlatform, Pins, Subsignal
 from litex.gen import LiteXModule
 from litex.soc.cores.uart import UART
@@ -9,6 +10,7 @@ from litex.soc.integration.soc_core import SoCCore
 from migen import ClockDomain
 
 from misteward.drive import Drive
+from misteward.input import Input
 from misteward.mister import Bus
 
 PORTS = [
@@ -28,6 +30,26 @@ PORTS = [
         Subsignal("rx_data",  Pins(8)),
         Subsignal("rx_valid", Pins(1)),
         Subsignal("rx_ready", Pins(1))),
+    # Keyboard, mouse and gamepads. Same names and meaning as in usb_hid_host, in its usbclk
+    ("usbclk", 0, Pins(1)),
+    ("dev", 0,
+        Subsignal("type", Pins(3)),
+        Subsignal("idx",  Pins(2))),
+    ("kbd", 0,
+        Subsignal("report",    Pins(1)),
+        Subsignal("modifiers", Pins(8)),
+        *(Subsignal(f"key{i}", Pins(8)) for i in range(1, 7))),
+    ("mouse", 0,
+        Subsignal("report", Pins(1)),
+        Subsignal("btn",    Pins(8)),
+        Subsignal("dx",     Pins(12)),
+        Subsignal("dy",     Pins(12)),
+        Subsignal("wheel",  Pins(8))),
+    ("pad", 0,
+        Subsignal("report", Pins(1)),
+        Subsignal("dpad",   Pins(4)),
+        Subsignal("btns",   Pins(12)),
+        *(Subsignal(n, Pins(8)) for n in ("lx", "ly", "rx", "ry", "lt", "rt"))),
     # To the hps_io of a MiSTer core, all in the core's own clock. Its place in HPS_BUS is in brackets.
     ("hps", 0,
         Subsignal("clk",    Pins(1)),           # [36], the core's clk_sys. 0 if there is no core
@@ -84,6 +106,7 @@ class MiSTeward(SoCCore):
         self.drive = Drive(platform.request("msc"), self.mister.wide, self.bus.address_width)
         self.comb += self.drive.mover.source.connect(self.mister.sink)
         self.bus.add_master(name="drive", master=self.drive.bus)
+        self.input = Input(*(platform.request(name) for name in ("usbclk", "dev", "kbd", "mouse", "pad")))
 
         console = platform.request("console")
         self.uart = UART(tx_fifo_depth=16, rx_fifo_depth=16)

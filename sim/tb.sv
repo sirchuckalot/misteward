@@ -1,7 +1,8 @@
 // This file is part of MiSTeward.
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The generated service core between a model drive and MiSTer's hps_io. Prints its console. The drive is plugged in
-// three times, the third time without a core.
+// three times, the third time without a core. Keyboard, mouse
+// and gamepads come from hid_model.sv.
 `timescale 1ns/1ps
 module tb #(parameter WIDE = 0);
     reg clk = 0, core_clk = 0, core = 1, rst = 1, plugged = 0;
@@ -17,8 +18,21 @@ module tb #(parameter WIDE = 0);
     wire [2:0]   hps_select;
     wire [15:0]  hps_din, hps_dout;
 
+    wire         usbclk;
+    wire [2:0]   dev_type;
+    wire [1:0]   dev_idx;
+    wire         kbd_report, mouse_report, pad_report;
+    wire [7:0]   kbd_modifiers, kbd_key1, kbd_key2, kbd_key3, kbd_key4, kbd_key5, kbd_key6, mouse_btn, mouse_wheel;
+    wire [11:0]  mouse_dx, mouse_dy, pad_btns;
+    wire [3:0]   pad_dpad;
+    wire [7:0]   pad_lx, pad_ly, pad_rx, pad_ry, pad_lt, pad_rt;
+    hid_model hid (.*);
+
     misteward dut (
         .clk(clk), .rst(rst),
+        .usbclk, .dev_type, .dev_idx, .kbd_report, .kbd_modifiers, .kbd_key1, .kbd_key2, .kbd_key3, .kbd_key4, .kbd_key5,
+        .kbd_key6, .mouse_report, .mouse_btn, .mouse_dx, .mouse_dy, .mouse_wheel, .pad_report, .pad_dpad, .pad_btns,
+        .pad_lx, .pad_ly, .pad_rx, .pad_ry, .pad_lt, .pad_rt,
         .msc_ready(ready), .msc_req(req), .msc_cdb(cdb), .msc_cdb_len(cdb_len), .msc_in(in), .msc_len(len),
         .msc_done(done), .msc_status(status), .msc_residue(residue), .msc_rx_data(rx_data), .msc_rx_valid(rx_valid),
         .msc_rx_ready(rx_ready),
@@ -45,9 +59,11 @@ module tb #(parameter WIDE = 0);
     initial begin
         #200 rst = 0;
         #200000 plugged = 1;
-        wait (ends == 1); #100000 plugged = 0;
-        #200000 plugged = 1;
-        wait (ends == 2); #100000 plugged = 0; core = 0;
+        wait (core_model.download); hid.while_loading;
+        wait (ends == 1); #1000000 hid.play; plugged = 0;
+        #200000 hid.tap(8'h29); #200000 plugged = 1;            // Escape, with no drive there
+        wait (core_model.download); hid.while_loading;
+        wait (ends == 2); #1000000 hid.play; plugged = 0; core = 0;
         #200000 plugged = 1;
         wait (ends == 3); #20000 $display("\nSIMULATION TIME %0d ms", $time/1000000); $finish;
     end

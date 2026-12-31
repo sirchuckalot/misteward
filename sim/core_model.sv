@@ -1,6 +1,7 @@
 // This file is part of MiSTeward.
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The part of a MiSTer core that loads a file: MiSTer's own hps_io, unchanged, and behind it a check of every byte.
+// The part of a MiSTer core that loads a file: MiSTer's own hps_io, unchanged, and behind it a check of every byte
+// of the file. It prints what arrives from keyboard, mouse and gamepads.
 module core_model #(parameter WIDE = 0) (
     input  wire        clk_sys,
     output wire        hps_wide, hps_wait,
@@ -18,16 +19,40 @@ module core_model #(parameter WIDE = 0) (
     assign EXT_BUS[32] = 0;
     assign EXT_BUS[15:0] = 0;
 
+    wire [10:0] key;
+    wire [24:0] mouse;
+    wire [15:0] mouse_ext;
+    wire [31:0] joy0, joy1;
     wire        download, wr;
     wire [15:0] index;
     wire [26:0] addr;
     wire [WIDE ? 15 : 7:0] dout;
     wire [31:0] ext;
     reg         hold = 0;
-    hps_io #(.CONF_STR({"TESTCORE;;", "F1,ROM,Load a file;", "O1,Aspect ratio,4:3,16:9;", "R0,Reset;", "V,v261230"}), .WIDE(WIDE)) hps_io (
+    hps_io #(.CONF_STR({"TESTCORE;;", "F1,ROM,Load a file;", "O1,Aspect ratio,4:3,16:9;", "R0,Reset;",
+        "J1,Fire 1,Fire 2,-,Start 1P,Coin;", "jn,A,B,Start,Select|P;", "V,v261231"}), .WIDE(WIDE)) hps_io (
         .clk_sys(clk_sys), .HPS_BUS(HPS_BUS), .EXT_BUS(EXT_BUS),
+        .ps2_key(key), .ps2_mouse(mouse), .ps2_mouse_ext(mouse_ext), .joystick_0(joy0), .joystick_1(joy1),
         .ioctl_download(download), .ioctl_index(index), .ioctl_wr(wr), .ioctl_addr(addr), .ioctl_dout(dout),
         .ioctl_file_ext(ext), .ioctl_wait(hold));
+
+    // What a core sees of keyboard, mouse and gamepads
+    reg         key_seen = 0, mouse_seen = 0;
+    reg [31:0]  joy0_seen = 0, joy1_seen = 0;
+    always @(posedge clk_sys) begin
+        key_seen <= key[10]; mouse_seen <= mouse[24]; joy0_seen <= joy0; joy1_seen <= joy1;
+        if (key[10] != key_seen) begin
+            if (key[9]) $display("[core: key %h down]", key[8:0]); else $display("[core: key %h up]", key[8:0]);
+        end
+        if (mouse[24] != mouse_seen)
+            $display("[core: mouse buttons %b, x %0d, y %0d, wheel %0d, too far %b]", {mouse_ext[12:8], mouse[2:0]},
+                     $signed({mouse[4], mouse[15:8]}), $signed({mouse[5], mouse[23:16]}), $signed(mouse_ext[7:0]),
+                     mouse[7:6]);
+        if (joy0 != joy0_seen) $display("[core: player 1 %b]", joy0[11:0]);
+        if (joy1 != joy1_seen) $display("[core: player 2 %b]", joy1[11:0]);
+        if (download && (key[10] != key_seen || mouse[24] != mouse_seen || joy0 != joy0_seen || joy1 != joy1_seen))
+            $fatal(1, "input while the file is loading");
+    end
 
     reg [1023:0] name;
     integer      file, size, r, got = 0, hold_n = 0;
