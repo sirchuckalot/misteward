@@ -11,6 +11,9 @@ and input, on any FPGA.
 - It passes on keyboard, mouse and up to four gamepads. **In simulation only** as well.
 - It reads and never writes. No menu or disk images yet.
 
+**Where it is going:** the [roadmap](https://github.com/sirchuckalot/panolab-direct/blob/applications/ROADMAP.md) is in
+PanoLab, where MiSTeward is tested. Writing and ejecting follow the [drive rules](docs/DRIVE_RULES.md).
+
 ## What it is
 
 A LiteX system, imported as Python or generated as plain Verilog. It names no board and needs no lab.
